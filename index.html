@@ -82,27 +82,8 @@
 </style>
 </head>
 <body>
-<div id="bootLog" style="position:fixed;top:0;left:0;right:0;max-height:40vh;overflow:auto;background:#000;color:#0f0;font-family:monospace;font-size:11px;padding:8px;z-index:9999;border-bottom:2px solid #f5a524;display:none"></div>
-<script>
-(function(){
-  const log = document.getElementById('bootLog');
-  function addLog(msg, color){
-    log.style.display='block';
-    const p = document.createElement('div');
-    p.style.color = color || '#0f0';
-    p.textContent = new Date().toLocaleTimeString() + ' ' + msg;
-    log.appendChild(p);
-    log.scrollTop = log.scrollHeight;
-  }
-  window.__log = addLog;
-  window.addEventListener('error', e => addLog('❌ JS ERROR: '+(e.message||'?')+' @ '+(e.filename||'?')+':'+(e.lineno||'?'), '#f44'));
-  window.addEventListener('unhandledrejection', e => addLog('❌ PROMISE REJ: '+(e.reason?.message || e.reason), '#f44'));
-  addLog('✅ boot log attivo — v7 iPad debug');
-  addLog('UA: '+navigator.userAgent.slice(0,120));
-})();
-</script>
 <div class="container">
-  <h1>Steuererklärung — Kleinunternehmer <span style="font-size:11px;color:var(--warn);font-weight:400">v7 iPad debug</span></h1>
+  <h1>Steuererklärung — Kleinunternehmer</h1>
   <p class="subtitle">Importa l'Excel esportato da Numbers (entrate), aggiungi le spese manualmente, verifica la soglia §19 UStG.</p>
 
   <div class="card no-print">
@@ -330,11 +311,9 @@ function parseNum(v) {
 }
 function parseWorkbook(wb) {
   const rows = [];
-  const debug = { sheets: [], totalMatched: 0 };
   for (const sheetName of wb.SheetNames) {
     const sheet = wb.Sheets[sheetName];
     const data = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
-    let matched = 0;
     for (const r of data) {
       if (!r || r.length < 2) continue;
       let amount = null, desc = '', date = '';
@@ -353,12 +332,8 @@ function parseWorkbook(wb) {
       if (m) { client = m[1]; behandlung = m[2]; }
       behandlung = behandlung.replace(/(\s*\+?\s*\d+[.,]?\d*\s*€)+\s*$/, '').trim();
       rows.push({ id: nextId(), date, desc: behandlung, client, invoice: '', paymentMethod: 'Bargeld', netAmount: null, amount, active: true });
-      matched++;
     }
-    debug.sheets.push({ name: sheetName, scanned: data.length, matched });
   }
-  debug.totalMatched = rows.length;
-  window.__parseDebug = debug;
   return rows;
 }
 
@@ -367,46 +342,27 @@ function setImportStatus(html, isError) {
   el.innerHTML = `<div style="white-space:pre-wrap;font-family:${isError?'monospace':'inherit'};font-size:${isError?11:13}px;padding:12px;border-radius:6px;background:${isError?'rgba(239,68,68,.08)':'rgba(62,207,142,.08)'};border:1px solid ${isError?'var(--err)':'var(--ok)'};color:${isError?'var(--err)':'var(--ok)'}">${html}</div>`;
 }
 function onFile(file) {
-  window.__log && window.__log('▶ onFile start: '+file.name);
-  setImportStatus(`⏳ Lettura file: ${file.name} (${(file.size/1024).toFixed(1)} KB)…`, false);
+  setImportStatus(`⏳ Lettura ${file.name}…`, false);
   const reader = new FileReader();
-  reader.onerror = () => { window.__log && window.__log('❌ FileReader.onerror','#f44'); setImportStatus('❌ FileReader error: ' + (reader.error?.message || 'unknown'), true); };
-  reader.onload = () => { window.__log && window.__log('✓ reader.onload — bytes='+(reader.result?.byteLength||0)); onFileData(file, reader.result); };
-  reader.onprogress = e => window.__log && window.__log('…reading '+e.loaded+'/'+e.total);
-  try { reader.readAsArrayBuffer(file); window.__log && window.__log('✓ readAsArrayBuffer called'); }
-  catch(e) { window.__log && window.__log('❌ readAsArrayBuffer threw: '+e.message,'#f44'); setImportStatus('❌ readAsArrayBuffer fallito: ' + e.message, true); }
+  reader.onerror = () => setImportStatus('❌ Errore lettura file: ' + (reader.error?.message || 'unknown'), true);
+  reader.onload = () => onFileData(file, reader.result);
+  reader.readAsArrayBuffer(file);
 }
 function onFileData(file, buf) {
   try {
     if (!buf || buf.byteLength === 0) throw new Error('File vuoto');
-    setImportStatus(`⏳ File letto (${buf.byteLength} bytes), parsing Excel…`, false);
-
-    let wb;
-    try {
-      wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: true });
-    } catch(e) {
-      throw new Error('XLSX.read fallito: ' + e.message);
-    }
-    if (!wb || !wb.SheetNames || wb.SheetNames.length === 0) {
-      throw new Error('Il file non contiene fogli validi');
-    }
-
+    const wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: true });
+    if (!wb?.SheetNames?.length) throw new Error('Nessun foglio valido');
     const rows = parseWorkbook(wb);
     if (rows.length === 0) {
-      const firstSheet = wb.Sheets[wb.SheetNames[0]];
-      const sample = XLSX.utils.sheet_to_json(firstSheet, { header:1, raw:false, defval:'' }).slice(0,10);
-      const debug = window.__parseDebug || {};
-      const msg = `❌ Nessuna entrata riconosciuta.\n\nFile: ${file.name}\nFogli: ${wb.SheetNames.join(', ')}\nDebug parser: ${JSON.stringify(debug.sheets)}\n\nPrime 10 righe del foglio "${wb.SheetNames[0]}":\n${sample.map((r,i)=>`R${i}: [${r.slice(0,6).map(v=>typeof v+':'+JSON.stringify(v)).join(' | ')}]`).join('\n')}\n\nFai screenshot di questo testo e mandalo a Said.`;
-      setImportStatus(msg.replace(/</g,'&lt;'), true);
+      setImportStatus(`❌ Nessuna entrata trovata in ${file.name}. Verifica che il foglio abbia colonne [importo, descrizione, data].`, true);
       return;
     }
-
     let mode = 'replace';
     if (state.einnahmen.length > 0) {
       mode = confirm(`Ci sono già ${state.einnahmen.length} entrate. OK = sostituisci, Annulla = aggiungi.`) ? 'replace' : 'append';
     }
     if (mode === 'replace') state.einnahmen = rows; else state.einnahmen.push(...rows);
-
     const years = rows.map(r => r.date.slice(0,4)).filter(Boolean);
     if (years.length) {
       const freq = {}; years.forEach(y => freq[y] = (freq[y]||0)+1);
@@ -420,7 +376,7 @@ function onFileData(file, buf) {
     renderAll(); saveLocal();
   } catch (err) {
     console.error('Import error:', err);
-    setImportStatus(`❌ Errore: ${err.message}\n\nStack:\n${err.stack || '(no stack)'}`, true);
+    setImportStatus(`❌ Errore: ${err.message}`, true);
   }
 }
 
@@ -601,18 +557,9 @@ window.addEventListener('resize', () => requestAnimationFrame(autoFitAll));
 const dropZone = document.getElementById('dropZone');
 const fileInput = document.getElementById('fileInput');
 window.onFileInputChange = function(e) {
-  window.__log && window.__log('🔔 change ev: files='+(e.target.files?.length || 0));
-  setImportStatus(`🔔 Evento change ricevuto — ${e.target.files?.length || 0} file`, false);
-  if (e.target.files && e.target.files[0]) {
-    window.__log && window.__log('📄 file: '+e.target.files[0].name+' size='+e.target.files[0].size+' type='+(e.target.files[0].type||'?'));
-    onFile(e.target.files[0]);
-  } else {
-    window.__log && window.__log('⚠️ NO files in event.target.files', '#f5a524');
-  }
+  if (e.target.files && e.target.files[0]) onFile(e.target.files[0]);
 };
 fileInput.addEventListener('change', window.onFileInputChange);
-fileInput.addEventListener('input', window.onFileInputChange);
-window.__log && window.__log('✅ file input listener attached');
 dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
 dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
 dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('over'); if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); });
