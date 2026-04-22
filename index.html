@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Steuererklärung Kleinunternehmer</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+<script src="preload.js" onerror="void 0"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1115;
+    --surface: #171a21;
+    --surface-2: #1f232c;
+    --border: #2a2f3a;
+    --text: #e8ecf1;
+    --muted: #8b94a5;
+    --accent: #4f8cff;
+    --ok: #3ecf8e;
+    --warn: #f5a524;
+    --err: #ef4444;
+    --pln: #b794f4;
+  }
+  body { font-family: -apple-system, "SF Pro Display", system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 24px; line-height: 1.5; }
+  h1 { font-size: 24px; font-weight: 600; margin-bottom: 4px; }
+  h2 { font-size: 16px; font-weight: 600; margin-bottom: 12px; color: var(--text); letter-spacing: .02em; text-transform: uppercase; font-size: 12px; color: var(--muted); }
+  .container { max-width: 1500px; margin: 0 auto; }
+  .subtitle { color: var(--muted); margin-bottom: 24px; font-size: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .stat .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 6px; }
+  .stat .value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat.ok .value { color: var(--ok); }
+  .stat.warn .value { color: var(--warn); }
+  .stat.err .value { color: var(--err); }
+  .stat .hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  button, .btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 13px; font-family: inherit; transition: all .15s; }
+  button:hover, .btn:hover { border-color: var(--accent); background: #232834; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+  button.primary:hover { background: #3d7aed; }
+  button.danger { color: var(--err); border-color: transparent; padding: 4px 8px; }
+  button.danger:hover { background: rgba(239,68,68,.1); border-color: var(--err); }
+  input, select { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; font-family: inherit; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  input[type=number] { font-variant-numeric: tabular-nums; text-align: right; -moz-appearance: textfield; }
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  td input[type=text] { width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.excluded td { opacity: .35; text-decoration: line-through; }
+  tr.payment-card td { background: rgba(245,165,36,.06); }
+  tr.payment-card td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+  tr.month-header { cursor: pointer; user-select: none; }
+  tr.month-header td { transition: background .15s; }
+  tr.month-header:hover td { background: #252a36 !important; }
+  tr.month-header .caret { display: inline-block; width: 14px; transition: transform .15s; color: var(--muted); }
+  tr.month-header.collapsed .caret { transform: rotate(-90deg); }
+  tr.excluded td input[type=checkbox] { opacity: 1; text-decoration: none; }
+  .drop { border: 2px dashed var(--border); border-radius: 12px; padding: 32px; text-align: center; color: var(--muted); cursor: pointer; transition: all .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); color: var(--accent); background: rgba(79,140,255,.05); }
+  .threshold-row { display: grid; grid-template-columns: 100px 1fr 120px; gap: 12px; align-items: center; padding: 6px 0; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: var(--surface-2); border: 1px solid var(--border); }
+  .pill.pln { background: rgba(183,148,244,.15); border-color: var(--pln); color: var(--pln); }
+  .pill.eur { background: rgba(79,140,255,.15); border-color: var(--accent); color: var(--accent); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 16px; }
+  .chart-wrap { height: 280px; }
+  .cat-badge { padding: 2px 8px; border-radius: 4px; background: var(--surface-2); font-size: 11px; }
+  @media print {
+    body { background: white; color: black; padding: 0; }
+    .no-print { display: none !important; }
+    .card, .stat { border-color: #ddd; background: white; }
+    tr.excluded { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="bootLog" style="position:fixed;top:0;left:0;right:0;max-height:40vh;overflow:auto;background:#000;color:#0f0;font-family:monospace;font-size:11px;padding:8px;z-index:9999;border-bottom:2px solid #f5a524;display:none"></div>
+<script>
+(function(){
+  const log = document.getElementById('bootLog');
+  function addLog(msg, color){
+    log.style.display='block';
+    const p = document.createElement('div');
+    p.style.color = color || '#0f0';
+    p.textContent = new Date().toLocaleTimeString() + ' ' + msg;
+    log.appendChild(p);
+    log.scrollTop = log.scrollHeight;
+  }
+  window.__log = addLog;
+  window.addEventListener('error', e => addLog('❌ JS ERROR: '+(e.message||'?')+' @ '+(e.filename||'?')+':'+(e.lineno||'?'), '#f44'));
+  window.addEventListener('unhandledrejection', e => addLog('❌ PROMISE REJ: '+(e.reason?.message || e.reason), '#f44'));
+  addLog('✅ boot log attivo — v7 iPad debug');
+  addLog('UA: '+navigator.userAgent.slice(0,120));
+})();
+</script>
+<div class="container">
+  <h1>Steuererklärung — Kleinunternehmer <span style="font-size:11px;color:var(--warn);font-weight:400">v7 iPad debug</span></h1>
+  <p class="subtitle">Importa l'Excel esportato da Numbers (entrate), aggiungi le spese manualmente, verifica la soglia §19 UStG.</p>
+
+  <div class="card no-print">
+    <h2>1. Import dati da Numbers</h2>
+    <div id="dropZone" class="drop">
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" style="display:block;margin:0 auto 12px;font-size:14px" onchange="window.onFileInputChange && window.onFileInputChange(event)">
+      <div id="dropText"><span class="muted">oppure trascina un file .xlsx / .xls / .csv qui</span></div>
+    </div>
+    <details style="margin-top:14px">
+      <summary style="cursor:pointer;color:var(--accent);font-size:13px">📖 Come esportare il file da Numbers (iPad / Mac)</summary>
+      <div class="muted" style="padding:12px;font-size:13px;line-height:1.7">
+        <b style="color:var(--text)">Su iPad / iPhone:</b><br>
+        1. Apri il file in Numbers<br>
+        2. Tocca il bottone <b>•••</b> in alto a destra<br>
+        3. <b>Esporta</b> → <b>Excel</b><br>
+        4. <b>Salva su File</b> (iCloud Drive o Sul mio iPad)<br>
+        5. Torna qui e tocca il riquadro sopra → seleziona il file appena salvato<br><br>
+        <b style="color:var(--text)">Su Mac:</b><br>
+        1. Apri il file in Numbers → <b>File → Esporta in → Excel…</b><br>
+        2. Salva il file, poi trascinalo qui sopra<br><br>
+        <span style="font-size:11px">⚠️ Il browser non può leggere il formato <code>.numbers</code> direttamente (è un formato proprietario Apple). Serve prima l'export in Excel — operazione standard Numbers, 3 tocchi.</span>
+      </div>
+    </details>
+    <div id="importSummary" class="muted" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card no-print">
+    <h2>2. Soglie Kleinunternehmer (§19 UStG)</h2>
+    <div class="threshold-row">
+      <label>Anno</label>
+      <select id="yearSelect">
+        <option value="2024">2024</option>
+        <option value="2025">2025</option>
+      </select>
+      <span class="muted" id="thresholdActive"></span>
+    </div>
+    <div class="threshold-row">
+      <label>Soglia 2024</label>
+      <input type="number" id="threshold2024" value="22000" step="500">
+      <span class="muted">€ (fino al 31.12.2024)</span>
+    </div>
+    <div class="threshold-row">
+      <label>Soglia 2025+</label>
+      <input type="number" id="threshold2025" value="25000" step="500">
+      <span class="muted">€ (dal 01.01.2025)</span>
+    </div>
+  </div>
+
+  <div class="grid-stats">
+    <div class="stat"><div class="label">Einnahmen (attive)</div><div class="value" id="statEin">€ 0,00</div><div class="hint" id="statEinHint"></div></div>
+    <div class="stat"><div class="label">Ausgaben</div><div class="value" id="statAus">€ 0,00</div><div class="hint" id="statAusHint"></div></div>
+    <div class="stat"><div class="label">Gewinn (EÜR)</div><div class="value" id="statGewinn">€ 0,00</div></div>
+    <div class="stat" id="statThresholdCard"><div class="label">Distanza soglia</div><div class="value" id="statThreshold">–</div><div class="hint" id="statThresholdHint"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>Riepilogo Mensile</h2>
+    <div class="chart-wrap"><canvas id="monthChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <h2>3. Einnahmen (entrate)</h2>
+    <div class="toolbar no-print">
+      <div class="muted"><span id="einCount">0</span> righe — <span id="einActiveCount">0</span> attive — <span style="color:var(--warn)">■</span> Karte (il totale usa Netto se inserito, altrimenti Brutto)</div>
+      <div style="display:flex;gap:8px"><button id="genInvoice" title="Genera Rechnung Nr. mancanti">🧾 Genera numerazione</button><button id="addEin">+ Aggiungi entrata</button></div>
+    </div>
+    <div style="overflow-x:auto">
+      <table id="einTable">
+        <thead><tr>
+          <th style="width:36px">✓</th>
+          <th style="width:110px">Datum</th>
+          <th style="min-width:180px">Behandlung</th>
+          <th style="width:220px">Kunde</th>
+          <th style="width:100px">Rechnung Nr.</th>
+          <th style="width:120px">Zahlungsart</th>
+          <th class="num" style="width:90px">Brutto (€)</th>
+          <th class="num" style="width:110px">Netto (Karte)</th>
+          <th class="no-print" style="width:36px"></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>4. Ausgaben (spese — manuali)</h2>
+    <div class="toolbar no-print">
+      <div class="muted">Per righe in PLN: inserisci data e importo, la conversione in € usa il tasso BCE storico (frankfurter.app)</div>
+      <div><button id="addAus">+ Aggiungi spesa</button></div>
+    </div>
+    <div style="overflow-x:auto">
+      <table id="ausTable">
+        <thead><tr>
+          <th style="width:120px">Data</th>
+          <th>Beschreibung</th>
+          <th style="width:140px">Kategorie</th>
+          <th class="num" style="width:110px">Betrag</th>
+          <th style="width:80px">Währung</th>
+          <th class="num" style="width:110px">€ (konvertiert)</th>
+          <th class="no-print" style="width:40px"></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card no-print">
+    <h2>5. Speichern / Laden</h2>
+    <div class="row">
+      <button id="btnSave" class="primary">💾 Salva stato (.json)</button>
+      <button id="btnLoad">📂 Carica stato</button>
+      <input type="file" id="loadInput" accept=".json" style="display:none">
+      <button id="btnPdf" class="primary">📄 Esporta PDF per commercialista</button>
+      <button id="btnPrint">🖨️ Stampa browser</button>
+      <button id="btnReset">🗑️ Reset totale</button>
+    </div>
+    <div class="muted" style="margin-top:8px">Lo stato è anche auto-salvato nel browser (localStorage).</div>
+  </div>
+
+</div>
+
+<script>
+// ============================================================
+// STATE
+// ============================================================
+const state = {
+  einnahmen: [],   // {id, date, desc, amount, active}
+  ausgaben: [],    // {id, date, desc, category, amount, currency, eur}
+  year: 2024,
+  thresholds: { 2024: 22000, 2025: 25000 }
+};
+const CATEGORIES = ['Material', 'Schulung', 'Miete', 'Strom', 'Internet/Telefon', 'Versicherung', 'Werbung', 'Fahrtkosten', 'Bürobedarf', 'Sonstiges'];
+const STORAGE_KEY = 'steuererklaerung_state_v1';
+const RATE_CACHE_KEY = 'eur_pln_rates_v1';
+let chart = null;
+let uid = 0;
+const collapsedMonths = new Set(JSON.parse(localStorage.getItem('collapsed_months') || '[]'));
+function nextId() { return `r${Date.now()}_${uid++}`; }
+
+// ============================================================
+// PLN -> EUR historical rate (Frankfurter / ECB)
+// ============================================================
+const rateCache = JSON.parse(localStorage.getItem(RATE_CACHE_KEY) || '{}');
+let availableVersions = null; // sorted ascending list like ["2024.1.5", ...]
+async function loadVersions() {
+  if (availableVersions) return availableVersions;
+  try {
+    const r = await fetch('https://data.jsdelivr.com/v1/package/npm/@fawazahmed0/currency-api');
+    const j = await r.json();
+    availableVersions = (j.versions || [])
+      .filter(v => /^\d{4}\.\d{1,2}\.\d{1,2}$/.test(v))
+      .sort((a, b) => {
+        const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+        return pa[0]-pb[0] || pa[1]-pb[1] || pa[2]-pb[2];
+      });
+  } catch(e) { availableVersions = []; }
+  return availableVersions;
+}
+function findClosestVersion(date, versions) {
+  // date = "YYYY-MM-DD" → pick nearest version ≤ date, else earliest version
+  const [y, m, d] = date.split('-').map(Number);
+  const target = y*10000 + m*100 + d;
+  let best = null;
+  for (const v of versions) {
+    const [vy, vm, vd] = v.split('.').map(Number);
+    const val = vy*10000 + vm*100 + vd;
+    if (val <= target) best = v;
+    else break;
+  }
+  return best || versions[0] || null;
+}
+async function getEurFromPln(date, plnAmount) {
+  if (!date || !plnAmount) return 0;
+  if (rateCache[date]) return +(plnAmount * rateCache[date]).toFixed(2);
+  const versions = await loadVersions();
+  const tag = findClosestVersion(date, versions) || 'latest';
+  try {
+    const r = await fetch(`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${tag}/v1/currencies/pln.json`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const rate = j.pln?.eur;
+    if (rate) {
+      rateCache[date] = rate;
+      localStorage.setItem(RATE_CACHE_KEY, JSON.stringify(rateCache));
+      return +(plnAmount * rate).toFixed(2);
+    }
+  } catch(e) { console.warn('Rate fetch failed:', e); }
+  return null;
+}
+
+// ============================================================
+// FORMATTERS
+// ============================================================
+const fmtEur = n => new Intl.NumberFormat('de-DE', { style:'currency', currency:'EUR' }).format(n || 0);
+const effectiveAmount = r => (r.paymentMethod === 'Karte' && r.netAmount != null) ? +r.netAmount : +r.amount || 0;
+const fmtNum = n => new Intl.NumberFormat('de-DE', { minimumFractionDigits:2, maximumFractionDigits:2 }).format(n || 0);
+function parseDate(v) {
+  if (!v) return '';
+  if (v instanceof Date) return v.toISOString().slice(0,10);
+  if (typeof v === 'number') { // Excel serial
+    const d = new Date(Math.round((v - 25569) * 86400 * 1000));
+    return d.toISOString().slice(0,10);
+  }
+  const s = String(v).trim();
+  const m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const m2 = s.match(/(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
+  if (m2) { const y = m2[3].length === 2 ? '20'+m2[3] : m2[3]; return `${y}-${m2[2].padStart(2,'0')}-${m2[1].padStart(2,'0')}`; }
+  return '';
+}
+
+// ============================================================
+// EXCEL IMPORT — parses multi-table Numbers export
+// ============================================================
+function parseNum(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  let s = v.replace(/[€$£\s]/g, '').trim();
+  if (!s) return null;
+  // Handle German "1.234,50" and simple "85,00" and plain "85.50"
+  if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (s.includes(',')) s = s.replace(',', '.');
+  const n = +s;
+  return isFinite(n) ? n : null;
+}
+function parseWorkbook(wb) {
+  const rows = [];
+  const debug = { sheets: [], totalMatched: 0 };
+  for (const sheetName of wb.SheetNames) {
+    const sheet = wb.Sheets[sheetName];
+    const data = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+    let matched = 0;
+    for (const r of data) {
+      if (!r || r.length < 2) continue;
+      let amount = null, desc = '', date = '';
+      for (const v of r) {
+        if (!date) { const d = parseDate(v); if (d) { date = d; continue; } }
+        if (amount === null) {
+          const n = parseNum(v);
+          if (n !== null && n > 0 && n < 100000) { amount = n; continue; }
+        }
+        if (!desc && typeof v === 'string' && v.trim().length > 1 && !/^[\d.,€$\s]+$/.test(v.trim())) desc = v.trim();
+      }
+      if (amount === null || !date) continue;
+      if (!desc || /^\s*(behandlung|summe|jahresumsatz|monat|total|gesamt)\s*$/i.test(desc)) continue;
+      let client = '', behandlung = desc;
+      const m = desc.match(/^([A-ZÄÖÜŚŻŹŁĄĆĘŃÓ][\wäöüßśżźłąćęńó]+(?:\s+[A-ZÄÖÜŚŻŹŁĄĆĘŃÓ][\wäöüßśżźłąćęńó]+)?)\s+(.+)$/);
+      if (m) { client = m[1]; behandlung = m[2]; }
+      behandlung = behandlung.replace(/(\s*\+?\s*\d+[.,]?\d*\s*€)+\s*$/, '').trim();
+      rows.push({ id: nextId(), date, desc: behandlung, client, invoice: '', paymentMethod: 'Bargeld', netAmount: null, amount, active: true });
+      matched++;
+    }
+    debug.sheets.push({ name: sheetName, scanned: data.length, matched });
+  }
+  debug.totalMatched = rows.length;
+  window.__parseDebug = debug;
+  return rows;
+}
+
+function setImportStatus(html, isError) {
+  const el = document.getElementById('importSummary');
+  el.innerHTML = `<div style="white-space:pre-wrap;font-family:${isError?'monospace':'inherit'};font-size:${isError?11:13}px;padding:12px;border-radius:6px;background:${isError?'rgba(239,68,68,.08)':'rgba(62,207,142,.08)'};border:1px solid ${isError?'var(--err)':'var(--ok)'};color:${isError?'var(--err)':'var(--ok)'}">${html}</div>`;
+}
+function onFile(file) {
+  window.__log && window.__log('▶ onFile start: '+file.name);
+  setImportStatus(`⏳ Lettura file: ${file.name} (${(file.size/1024).toFixed(1)} KB)…`, false);
+  const reader = new FileReader();
+  reader.onerror = () => { window.__log && window.__log('❌ FileReader.onerror','#f44'); setImportStatus('❌ FileReader error: ' + (reader.error?.message || 'unknown'), true); };
+  reader.onload = () => { window.__log && window.__log('✓ reader.onload — bytes='+(reader.result?.byteLength||0)); onFileData(file, reader.result); };
+  reader.onprogress = e => window.__log && window.__log('…reading '+e.loaded+'/'+e.total);
+  try { reader.readAsArrayBuffer(file); window.__log && window.__log('✓ readAsArrayBuffer called'); }
+  catch(e) { window.__log && window.__log('❌ readAsArrayBuffer threw: '+e.message,'#f44'); setImportStatus('❌ readAsArrayBuffer fallito: ' + e.message, true); }
+}
+function onFileData(file, buf) {
+  try {
+    if (!buf || buf.byteLength === 0) throw new Error('File vuoto');
+    setImportStatus(`⏳ File letto (${buf.byteLength} bytes), parsing Excel…`, false);
+
+    let wb;
+    try {
+      wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: true });
+    } catch(e) {
+      throw new Error('XLSX.read fallito: ' + e.message);
+    }
+    if (!wb || !wb.SheetNames || wb.SheetNames.length === 0) {
+      throw new Error('Il file non contiene fogli validi');
+    }
+
+    const rows = parseWorkbook(wb);
+    if (rows.length === 0) {
+      const firstSheet = wb.Sheets[wb.SheetNames[0]];
+      const sample = XLSX.utils.sheet_to_json(firstSheet, { header:1, raw:false, defval:'' }).slice(0,10);
+      const debug = window.__parseDebug || {};
+      const msg = `❌ Nessuna entrata riconosciuta.\n\nFile: ${file.name}\nFogli: ${wb.SheetNames.join(', ')}\nDebug parser: ${JSON.stringify(debug.sheets)}\n\nPrime 10 righe del foglio "${wb.SheetNames[0]}":\n${sample.map((r,i)=>`R${i}: [${r.slice(0,6).map(v=>typeof v+':'+JSON.stringify(v)).join(' | ')}]`).join('\n')}\n\nFai screenshot di questo testo e mandalo a Said.`;
+      setImportStatus(msg.replace(/</g,'&lt;'), true);
+      return;
+    }
+
+    let mode = 'replace';
+    if (state.einnahmen.length > 0) {
+      mode = confirm(`Ci sono già ${state.einnahmen.length} entrate. OK = sostituisci, Annulla = aggiungi.`) ? 'replace' : 'append';
+    }
+    if (mode === 'replace') state.einnahmen = rows; else state.einnahmen.push(...rows);
+
+    const years = rows.map(r => r.date.slice(0,4)).filter(Boolean);
+    if (years.length) {
+      const freq = {}; years.forEach(y => freq[y] = (freq[y]||0)+1);
+      const best = Object.entries(freq).sort((a,b)=>b[1]-a[1])[0][0];
+      if (['2024','2025'].includes(best)) {
+        state.year = +best;
+        document.getElementById('yearSelect').value = best;
+      }
+    }
+    setImportStatus(`✓ Importate ${rows.length} entrate da ${file.name}`, false);
+    renderAll(); saveLocal();
+  } catch (err) {
+    console.error('Import error:', err);
+    setImportStatus(`❌ Errore: ${err.message}\n\nStack:\n${err.stack || '(no stack)'}`, true);
+  }
+}
+
+// ============================================================
+// RENDER: Einnahmen
+// ============================================================
+function renderEin() {
+  const tbody = document.querySelector('#einTable tbody');
+  tbody.innerHTML = '';
+  const sorted = [...state.einnahmen].sort((a,b) => (a.date||'').localeCompare(b.date||''));
+  const MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  const groups = {};
+  for (const row of sorted) {
+    const key = (row.date || 'unknown').slice(0,7) || 'unknown';
+    (groups[key] = groups[key] || []).push(row);
+  }
+  let active = 0, grandTotal = 0;
+  const keys = Object.keys(groups).sort();
+  for (const key of keys) {
+    const rows = groups[key];
+    const [y, m] = key.split('-');
+    const label = key === 'unknown' ? 'Senza data' : `${MONTHS[+m-1] || m} ${y}`;
+    let monthTotal = 0, monthActive = 0;
+    // Header row
+    const trH = document.createElement('tr');
+    trH.className = 'month-header';
+    trH.dataset.monthKey = key;
+    const collapsed = collapsedMonths.has(key);
+    if (collapsed) trH.classList.add('collapsed');
+    trH.innerHTML = `<td colspan="9" style="background:var(--surface-2);font-weight:600;color:var(--accent);padding:10px;text-transform:uppercase;font-size:11px;letter-spacing:.05em"><span class="caret">▼</span> ${label} <span class="muted" style="text-transform:none;font-weight:400;margin-left:8px">${rows.length} voci</span></td>`;
+    tbody.appendChild(trH);
+    for (const row of rows) {
+      if (row.active) { active++; monthActive++; monthTotal += effectiveAmount(row); grandTotal += effectiveAmount(row); }
+      const tr = document.createElement('tr');
+      tr.className = 'month-row';
+      tr.dataset.monthKey = key;
+      if (!row.active) tr.classList.add('excluded');
+      if (row.paymentMethod === 'Karte') tr.classList.add('payment-card');
+      if (collapsed) tr.style.display = 'none';
+      const isCard = row.paymentMethod === 'Karte';
+      const netVal = (isCard && row.netAmount != null) ? row.netAmount : '';
+      const paymentOptions = ['Bargeld','Karte','Überweisung','PayPal'].map(p => `<option ${row.paymentMethod===p?'selected':''}>${p}</option>`).join('');
+      tr.innerHTML = `
+        <td><input type="checkbox" ${row.active?'checked':''} data-id="${row.id}" data-field="active"></td>
+        <td><input type="date" value="${row.date}" data-id="${row.id}" data-field="date"></td>
+        <td><input type="text" value="${(row.desc||'').replace(/"/g,'&quot;')}" data-id="${row.id}" data-field="desc" data-autofit="1" title="${(row.desc||'').replace(/"/g,'&quot;')}"></td>
+        <td><input type="text" value="${(row.client||'').replace(/"/g,'&quot;')}" data-id="${row.id}" data-field="client" data-autofit="1" placeholder="Name" title="${(row.client||'').replace(/"/g,'&quot;')}"></td>
+        <td><input type="text" value="${(row.invoice||'').replace(/"/g,'&quot;')}" data-id="${row.id}" data-field="invoice" data-autofit="1" placeholder="-"></td>
+        <td><select data-id="${row.id}" data-field="paymentMethod" style="width:100%">${paymentOptions}</select></td>
+        <td class="num"><input type="number" value="${row.amount}" step="0.01" data-id="${row.id}" data-field="amount" style="width:100%"></td>
+        <td class="num">${isCard ? `<input type="number" value="${netVal}" step="0.01" data-id="${row.id}" data-field="netAmount" style="width:100%" placeholder="Netto €">` : '<span class="muted" style="font-size:11px">—</span>'}</td>
+        <td class="no-print"><button class="danger" data-del-ein="${row.id}">✕</button></td>`;
+      tbody.appendChild(tr);
+    }
+    // Subtotal row
+    const trS = document.createElement('tr');
+    trS.className = 'month-subtotal';
+    trS.innerHTML = `<td colspan="6" style="text-align:right;padding:8px 10px;font-weight:500;color:var(--muted);border-top:1px solid var(--border)">Totale ${label} <span class="muted">(${monthActive} attive)</span></td><td class="num" style="font-weight:600;color:var(--ok);border-top:1px solid var(--border)">${fmtEur(monthTotal)}</td><td colspan="2" class="no-print" style="border-top:1px solid var(--border)"></td>`;
+    tbody.appendChild(trS);
+  }
+  // Grand total row
+  if (keys.length) {
+    const trG = document.createElement('tr');
+    trG.className = 'grand-total';
+    trG.innerHTML = `<td colspan="6" style="text-align:right;padding:14px 10px;font-weight:700;font-size:14px;border-top:2px solid var(--accent)">JAHRESUMSATZ (attive)</td><td class="num" style="font-weight:700;font-size:16px;color:var(--accent);border-top:2px solid var(--accent)">${fmtEur(grandTotal)}</td><td colspan="2" class="no-print" style="border-top:2px solid var(--accent)"></td>`;
+    tbody.appendChild(trG);
+  }
+  document.getElementById('einCount').textContent = state.einnahmen.length;
+  document.getElementById('einActiveCount').textContent = active;
+}
+
+// ============================================================
+// RENDER: Ausgaben
+// ============================================================
+function renderAus() {
+  const tbody = document.querySelector('#ausTable tbody');
+  tbody.innerHTML = '';
+  const sorted = [...state.ausgaben].sort((a,b) => (a.date||'').localeCompare(b.date||''));
+  for (const row of sorted) {
+    const tr = document.createElement('tr');
+    const eurDisplay = row.currency === 'EUR' ? fmtEur(row.amount) : (row.eur != null ? fmtEur(row.eur) : '⏳');
+    const catOptions = CATEGORIES.map(c => `<option ${row.category===c?'selected':''}>${c}</option>`).join('');
+    tr.innerHTML = `
+      <td><input type="date" value="${row.date}" data-id="${row.id}" data-field="date" data-tbl="aus"></td>
+      <td><input type="text" value="${(row.desc||'').replace(/"/g,'&quot;')}" data-id="${row.id}" data-field="desc" data-tbl="aus" data-autofit="1" title="${(row.desc||'').replace(/"/g,'&quot;')}"></td>
+      <td><select data-id="${row.id}" data-field="category" data-tbl="aus">${catOptions}</select></td>
+      <td class="num"><input type="number" value="${row.amount}" step="0.01" data-id="${row.id}" data-field="amount" data-tbl="aus" style="width:90px"></td>
+      <td><select data-id="${row.id}" data-field="currency" data-tbl="aus">
+        <option value="EUR" ${row.currency==='EUR'?'selected':''}>EUR</option>
+        <option value="PLN" ${row.currency==='PLN'?'selected':''}>PLN</option>
+      </select></td>
+      <td class="num"><span class="pill ${row.currency==='PLN'?'pln':'eur'}">${eurDisplay}</span></td>
+      <td class="no-print"><button class="danger" data-del-aus="${row.id}">✕</button></td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+// ============================================================
+// RENDER: Stats + Chart
+// ============================================================
+function getThreshold() {
+  return state.year >= 2025 ? state.thresholds[2025] : state.thresholds[2024];
+}
+function renderStats() {
+  const year = String(state.year);
+  const ein = state.einnahmen.filter(r => r.active && r.date.startsWith(year)).reduce((s,r) => s + effectiveAmount(r), 0);
+  const aus = state.ausgaben.filter(r => r.date.startsWith(year)).reduce((s,r) => s + (+(r.currency==='EUR'?r.amount:(r.eur||0)) || 0), 0);
+  const gewinn = ein - aus;
+  const threshold = getThreshold();
+  const distance = threshold - ein;
+  document.getElementById('statEin').textContent = fmtEur(ein);
+  document.getElementById('statAus').textContent = fmtEur(aus);
+  document.getElementById('statGewinn').textContent = fmtEur(gewinn);
+  const tcard = document.getElementById('statThresholdCard');
+  tcard.classList.remove('ok','warn','err');
+  const tEl = document.getElementById('statThreshold');
+  const tHint = document.getElementById('statThresholdHint');
+  if (distance >= threshold * 0.2) { tcard.classList.add('ok'); tEl.textContent = fmtEur(distance); tHint.textContent = `Sotto soglia (${fmtEur(threshold)})`; }
+  else if (distance >= 0) { tcard.classList.add('warn'); tEl.textContent = fmtEur(distance); tHint.textContent = `⚠️ Vicino alla soglia (${fmtEur(threshold)})`; }
+  else { tcard.classList.add('err'); tEl.textContent = `+${fmtEur(-distance)}`; tHint.textContent = `❌ Superata soglia (${fmtEur(threshold)})`; }
+  document.getElementById('thresholdActive').textContent = `Attiva: ${fmtEur(threshold)}`;
+  document.getElementById('statEinHint').textContent = `${state.einnahmen.filter(r=>r.active && r.date.startsWith(year)).length} transazioni (${year})`;
+  document.getElementById('statAusHint').textContent = `${state.ausgaben.filter(r=>r.date.startsWith(year)).length} spese (${year})`;
+}
+
+function renderChart() {
+  const year = String(state.year);
+  const monthsEin = Array(12).fill(0);
+  const monthsAus = Array(12).fill(0);
+  state.einnahmen.filter(r => r.active && r.date.startsWith(year)).forEach(r => {
+    const m = +r.date.slice(5,7) - 1; if (m>=0 && m<12) monthsEin[m] += effectiveAmount(r);
+  });
+  state.ausgaben.filter(r => r.date.startsWith(year)).forEach(r => {
+    const m = +r.date.slice(5,7) - 1; const v = r.currency==='EUR'?r.amount:(r.eur||0);
+    if (m>=0 && m<12) monthsAus[m] += +v || 0;
+  });
+  const labels = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById('monthChart'), {
+    type: 'bar',
+    data: { labels, datasets: [
+      { label: 'Einnahmen', data: monthsEin, backgroundColor: '#4f8cff' },
+      { label: 'Ausgaben', data: monthsAus, backgroundColor: '#ef4444' }
+    ]},
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: '#e8ecf1' } } },
+      scales: {
+        x: { ticks: { color: '#8b94a5' }, grid: { color: '#2a2f3a' } },
+        y: { ticks: { color: '#8b94a5', callback: v => '€'+v }, grid: { color: '#2a2f3a' } }
+      }
+    }
+  });
+}
+
+function fitInput(el) {
+  // Shrink font-size until text fits on single line (min 9px), expand back if room
+  if (!el || !el.isConnected) return;
+  const max = 13, min = 9;
+  el.style.fontSize = max + 'px';
+  if (el.scrollWidth <= el.clientWidth) return;
+  let f = max;
+  while (f > min && el.scrollWidth > el.clientWidth) { f -= 0.5; el.style.fontSize = f + 'px'; }
+}
+function autoFitAll() {
+  document.querySelectorAll('input[data-autofit]').forEach(fitInput);
+}
+function renderAll() { renderEin(); renderAus(); renderStats(); renderChart(); requestAnimationFrame(autoFitAll); }
+document.addEventListener('input', e => {
+  if (e.target.matches('input[data-autofit]')) fitInput(e.target);
+});
+window.addEventListener('resize', () => requestAnimationFrame(autoFitAll));
+
+// ============================================================
+// EVENT HANDLERS
+// ============================================================
+// File import
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+window.onFileInputChange = function(e) {
+  window.__log && window.__log('🔔 change ev: files='+(e.target.files?.length || 0));
+  setImportStatus(`🔔 Evento change ricevuto — ${e.target.files?.length || 0} file`, false);
+  if (e.target.files && e.target.files[0]) {
+    window.__log && window.__log('📄 file: '+e.target.files[0].name+' size='+e.target.files[0].size+' type='+(e.target.files[0].type||'?'));
+    onFile(e.target.files[0]);
+  } else {
+    window.__log && window.__log('⚠️ NO files in event.target.files', '#f5a524');
+  }
+};
+fileInput.addEventListener('change', window.onFileInputChange);
+fileInput.addEventListener('input', window.onFileInputChange);
+window.__log && window.__log('✅ file input listener attached');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('over'); if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); });
+
+// Einnahmen inline edit
+function updateEinSubtotals() {
+  const MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  const tbody = document.querySelector('#einTable tbody');
+  const groups = {};
+  state.einnahmen.forEach(r => { const k = (r.date||'unknown').slice(0,7)||'unknown'; (groups[k]=groups[k]||[]).push(r); });
+  let grand = 0, activeCount = 0;
+  const subRows = tbody.querySelectorAll('tr.month-subtotal');
+  const keys = Object.keys(groups).sort();
+  keys.forEach((k, i) => {
+    const rows = groups[k];
+    let total = 0, act = 0;
+    rows.forEach(r => { if (r.active) { const v = effectiveAmount(r); total += v; act++; grand += v; activeCount++; } });
+    const [y, m] = k.split('-');
+    const label = k === 'unknown' ? 'Senza data' : `${MONTHS[+m-1] || m} ${y}`;
+    if (subRows[i]) subRows[i].innerHTML = `<td colspan="6" style="text-align:right;padding:8px 10px;font-weight:500;color:var(--muted);border-top:1px solid var(--border)">Totale ${label} <span class="muted">(${act} attive)</span></td><td class="num" style="font-weight:600;color:var(--ok);border-top:1px solid var(--border)">${fmtEur(total)}</td><td colspan="2" class="no-print" style="border-top:1px solid var(--border)"></td>`;
+  });
+  const grandRow = tbody.querySelector('tr.grand-total');
+  if (grandRow) grandRow.innerHTML = `<td colspan="6" style="text-align:right;padding:14px 10px;font-weight:700;font-size:14px;border-top:2px solid var(--accent)">JAHRESUMSATZ (attive)</td><td class="num" style="font-weight:700;font-size:16px;color:var(--accent);border-top:2px solid var(--accent)">${fmtEur(grand)}</td><td colspan="2" class="no-print" style="border-top:2px solid var(--accent)"></td>`;
+  document.getElementById('einActiveCount').textContent = activeCount;
+}
+
+document.querySelector('#einTable tbody').addEventListener('input', e => {
+  const t = e.target; const id = t.dataset.id; if (!id) return;
+  const row = state.einnahmen.find(r => r.id === id); if (!row) return;
+  const f = t.dataset.field;
+  if (f === 'active') { row.active = t.checked; t.closest('tr').classList.toggle('excluded', !row.active); }
+  else if (f === 'amount') row.amount = +t.value || 0;
+  else if (f === 'netAmount') {
+    row.netAmount = t.value === '' ? null : +t.value;
+  }
+  else row[f] = t.value;
+  if (f === 'active' || f === 'amount' || f === 'netAmount') updateEinSubtotals();
+  renderStats(); renderChart(); saveLocal();
+});
+// Select (payment method) + date change → re-render
+document.querySelector('#einTable tbody').addEventListener('change', e => {
+  const t = e.target; const id = t.dataset?.id; if (!id) return;
+  const row = state.einnahmen.find(r => r.id === id); if (!row) return;
+  const f = t.dataset.field;
+  if (f === 'paymentMethod') {
+    row.paymentMethod = t.value;
+    if (t.value !== 'Karte') row.netAmount = null;
+    renderEin(); renderStats(); renderChart(); saveLocal();
+  } else if (f === 'date') {
+    renderEin(); renderStats(); renderChart(); saveLocal();
+  }
+});
+document.querySelector('#einTable tbody').addEventListener('click', e => {
+  // Delete row
+  const id = e.target.dataset?.delEin;
+  if (id) {
+    state.einnahmen = state.einnahmen.filter(r => r.id !== id);
+    renderAll(); saveLocal();
+    return;
+  }
+  // Collapse/expand month
+  const header = e.target.closest('tr.month-header');
+  if (header) {
+    const key = header.dataset.monthKey;
+    const isCollapsed = collapsedMonths.has(key);
+    if (isCollapsed) { collapsedMonths.delete(key); header.classList.remove('collapsed'); }
+    else { collapsedMonths.add(key); header.classList.add('collapsed'); }
+    document.querySelectorAll(`#einTable tbody tr.month-row[data-month-key="${key}"]`).forEach(tr => {
+      tr.style.display = isCollapsed ? '' : 'none';
+    });
+    localStorage.setItem('collapsed_months', JSON.stringify([...collapsedMonths]));
+  }
+});
+document.getElementById('addEin').addEventListener('click', () => {
+  state.einnahmen.push({ id: nextId(), date: `${state.year}-01-01`, desc: '', client: '', invoice: '', paymentMethod: 'Bargeld', netAmount: null, amount: 0, active: true });
+  renderAll(); saveLocal();
+});
+document.getElementById('genInvoice').addEventListener('click', () => {
+  // Format: YYYYNNN (year + 3-digit sequential, continuous through the year)
+  const sorted = [...state.einnahmen].sort((a,b) => (a.date||'').localeCompare(b.date||''));
+  const counters = {}; // key: "YYYY"
+  sorted.forEach(r => {
+    if (!r.date || !r.invoice) return;
+    const y = r.date.slice(0,4);
+    const m = r.invoice.match(/^(\d{4})(\d+)$/);
+    if (m && m[1] === y) counters[y] = Math.max(counters[y] || 0, +m[2]);
+  });
+  let filled = 0;
+  sorted.forEach(r => {
+    if (!r.date || r.invoice) return;
+    const y = r.date.slice(0,4);
+    counters[y] = (counters[y] || 0) + 1;
+    r.invoice = `${y}${String(counters[y]).padStart(3,'0')}`;
+    filled++;
+  });
+  if (filled === 0) alert('Tutte le righe hanno già un Rechnung Nr.');
+  else { renderAll(); saveLocal(); }
+});
+
+// Ausgaben inline edit
+function updateAusEurCell(row) {
+  const tr = document.querySelector(`#ausTable tbody [data-id="${row.id}"]`)?.closest('tr');
+  if (!tr) return;
+  const pill = tr.querySelector('.pill');
+  if (!pill) return;
+  const eurDisplay = row.currency === 'EUR' ? fmtEur(row.amount) : (row.eur != null ? fmtEur(row.eur) : '⏳');
+  pill.textContent = eurDisplay;
+  pill.className = `pill ${row.currency === 'PLN' ? 'pln' : 'eur'}`;
+}
+document.querySelector('#ausTable tbody').addEventListener('input', async e => {
+  const t = e.target; const id = t.dataset.id; if (!id) return;
+  const row = state.ausgaben.find(r => r.id === id); if (!row) return;
+  const f = t.dataset.field;
+  if (f === 'amount') row.amount = +t.value || 0;
+  else row[f] = t.value;
+  // update only the eur cell + stats — NO full table re-render (cursor would jump)
+  if (row.currency === 'EUR') updateAusEurCell(row);
+  else if (row.currency === 'PLN' && row.date && row.amount) {
+    row.eur = null; updateAusEurCell(row);
+    row.eur = await getEurFromPln(row.date, row.amount);
+    updateAusEurCell(row);
+  }
+  renderStats(); renderChart(); saveLocal();
+});
+document.querySelector('#ausTable tbody').addEventListener('change', async e => {
+  const t = e.target; const id = t.dataset.id; if (!id) return;
+  const row = state.ausgaben.find(r => r.id === id); if (!row) return;
+  const f = t.dataset.field;
+  row[f] = t.value;
+  if ((f === 'currency' || f === 'date') && row.currency === 'PLN' && row.date && row.amount) {
+    row.eur = await getEurFromPln(row.date, row.amount);
+  }
+  renderAll(); saveLocal();
+});
+document.querySelector('#ausTable tbody').addEventListener('click', e => {
+  const id = e.target.dataset?.delAus; if (!id) return;
+  state.ausgaben = state.ausgaben.filter(r => r.id !== id);
+  renderAll(); saveLocal();
+});
+document.getElementById('addAus').addEventListener('click', () => {
+  state.ausgaben.push({ id: nextId(), date: `${state.year}-01-01`, desc: '', category: 'Material', amount: 0, currency: 'EUR', eur: 0 });
+  renderAll(); saveLocal();
+});
+
+// Thresholds + year
+document.getElementById('yearSelect').addEventListener('change', e => { state.year = +e.target.value; renderAll(); saveLocal(); });
+document.getElementById('threshold2024').addEventListener('input', e => { state.thresholds[2024] = +e.target.value || 0; renderStats(); saveLocal(); });
+document.getElementById('threshold2025').addEventListener('input', e => { state.thresholds[2025] = +e.target.value || 0; renderStats(); saveLocal(); });
+
+// Save/Load
+document.getElementById('btnSave').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `steuererklaerung_${state.year}_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+});
+document.getElementById('btnLoad').addEventListener('click', () => document.getElementById('loadInput').click());
+document.getElementById('loadInput').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = ev => {
+    try {
+      const loaded = JSON.parse(ev.target.result);
+      Object.assign(state, loaded);
+      document.getElementById('yearSelect').value = state.year;
+      document.getElementById('threshold2024').value = state.thresholds[2024];
+      document.getElementById('threshold2025').value = state.thresholds[2025];
+      renderAll(); saveLocal();
+    } catch (err) { alert('File non valido'); }
+  };
+  r.readAsText(f);
+});
+document.getElementById('btnPrint').addEventListener('click', () => window.print());
+
+document.getElementById('btnPdf').addEventListener('click', () => {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const year = String(state.year);
+  const MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+
+  // Active rows only, sorted by date
+  const einActive = state.einnahmen
+    .filter(r => r.active && r.date.startsWith(year))
+    .sort((a,b) => (a.date||'').localeCompare(b.date||''));
+  const aus = state.ausgaben
+    .filter(r => r.date.startsWith(year))
+    .sort((a,b) => (a.date||'').localeCompare(b.date||''));
+
+  const totalEin = einActive.reduce((s,r) => s + effectiveAmount(r), 0);
+  const totalAus = aus.reduce((s,r) => s + (r.currency==='EUR' ? (+r.amount||0) : (+r.eur||0)), 0);
+  const gewinn = totalEin - totalAus;
+  const threshold = getThreshold();
+  const distance = threshold - totalEin;
+
+  // Title
+  doc.setFont('helvetica','bold').setFontSize(18);
+  doc.text(`Steuererklärung ${year} — Kleinunternehmer §19 UStG`, 40, 45);
+  doc.setFont('helvetica','normal').setFontSize(9).setTextColor(100);
+  doc.text(`Erstellt am ${new Date().toLocaleDateString('de-DE')}`, 40, 62);
+  doc.setTextColor(0);
+
+  // Summary box
+  doc.setFillColor(240,245,255).rect(40, 78, pageW - 80, 58, 'F');
+  doc.setFontSize(10).setFont('helvetica','bold');
+  const col = (pageW - 80) / 4;
+  const items = [
+    ['Einnahmen (Umsatz)', fmtEur(totalEin)],
+    ['Ausgaben', fmtEur(totalAus)],
+    ['Gewinn (EÜR)', fmtEur(gewinn)],
+    [`Grenze §19 (${fmtEur(threshold)})`, distance>=0 ? `Noch ${fmtEur(distance)}` : `Überschritten um ${fmtEur(-distance)}`],
+  ];
+  items.forEach(([k,v],i) => {
+    doc.setFont('helvetica','normal').setFontSize(8).setTextColor(100).text(k, 52 + i*col, 96);
+    doc.setFont('helvetica','bold').setFontSize(12).setTextColor(distance<0 && i===3 ? 200 : 0, i===3?40:0, 0).text(v, 52 + i*col, 118);
+  });
+  doc.setTextColor(0);
+
+  // EINNAHMEN ============================================================
+  doc.setFont('helvetica','bold').setFontSize(13).text('1. Einnahmen', 40, 160);
+
+  // Build body grouped by month with subtotal rows
+  const body = [];
+  const groups = {};
+  einActive.forEach(r => { const k = r.date.slice(0,7); (groups[k]=groups[k]||[]).push(r); });
+  const keys = Object.keys(groups).sort();
+  for (const k of keys) {
+    const [y,m] = k.split('-');
+    const label = `${MONTHS[+m-1]} ${y}`;
+    body.push([{ content: label, colSpan: 8, styles: { fillColor: [230,235,245], textColor: [40,60,120], fontStyle: 'bold' } }]);
+    let monthTotal = 0;
+    for (const r of groups[k]) {
+      monthTotal += effectiveAmount(r);
+      const netto = (r.paymentMethod === 'Karte' && r.netAmount != null) ? fmtEur(r.netAmount) : '—';
+      body.push([
+        r.date,
+        r.invoice || '',
+        r.client || '',
+        r.desc || '',
+        r.paymentMethod || '',
+        { content: fmtEur(r.amount), styles: { halign: 'right' } },
+        { content: netto, styles: { halign: 'right' } },
+        { content: fmtEur(effectiveAmount(r)), styles: { halign: 'right', fontStyle: 'bold' } },
+      ]);
+    }
+    body.push([{ content: `Zwischensumme ${label}`, colSpan: 7, styles: { halign: 'right', fontStyle: 'bold', textColor: [60,60,60] } }, { content: fmtEur(monthTotal), styles: { halign: 'right', fontStyle: 'bold', textColor: [40,100,40] } }]);
+  }
+  body.push([{ content: 'JAHRESUMSATZ', colSpan: 7, styles: { halign: 'right', fontStyle: 'bold', fillColor: [79,140,255], textColor: 255, fontSize: 11 } }, { content: fmtEur(totalEin), styles: { halign: 'right', fontStyle: 'bold', fillColor: [79,140,255], textColor: 255, fontSize: 11 } }]);
+
+  doc.autoTable({
+    startY: 170,
+    head: [['Datum','Rechnung Nr.','Kunde','Behandlung','Zahlungsart','Brutto','Netto (Karte)','Anrechenbar']],
+    body,
+    styles: { fontSize: 8, cellPadding: 3 },
+    headStyles: { fillColor: [50,60,80], textColor: 255, fontSize: 9 },
+    columnStyles: {
+      0: { cellWidth: 55 }, 1: { cellWidth: 65 }, 2: { cellWidth: 100 },
+      3: { cellWidth: 'auto' }, 4: { cellWidth: 65 },
+      5: { cellWidth: 60, halign: 'right' }, 6: { cellWidth: 65, halign: 'right' }, 7: { cellWidth: 70, halign: 'right' },
+    },
+    margin: { left: 40, right: 40 },
+  });
+
+  // AUSGABEN ============================================================
+  let y2 = doc.lastAutoTable.finalY + 24;
+  if (y2 > doc.internal.pageSize.getHeight() - 100) { doc.addPage(); y2 = 40; }
+  doc.setFont('helvetica','bold').setFontSize(13).text('2. Ausgaben', 40, y2);
+
+  if (aus.length === 0) {
+    doc.setFont('helvetica','italic').setFontSize(10).setTextColor(120).text('Keine Ausgaben erfasst.', 40, y2 + 18);
+    doc.setTextColor(0);
+  } else {
+    const ausBody = aus.map(r => {
+      const eur = r.currency==='EUR' ? +r.amount||0 : +r.eur||0;
+      return [
+        r.date, r.desc||'', r.category||'',
+        { content: fmtEur(r.amount), styles: { halign: 'right' } },
+        r.currency,
+        { content: r.currency==='EUR' ? '—' : fmtEur(eur), styles: { halign: 'right', fontStyle: 'bold' } },
+      ];
+    });
+    ausBody.push([{ content: 'Gesamt Ausgaben', colSpan: 5, styles: { halign: 'right', fontStyle: 'bold', fillColor: [230,100,100], textColor: 255 } }, { content: fmtEur(totalAus), styles: { halign: 'right', fontStyle: 'bold', fillColor: [230,100,100], textColor: 255 } }]);
+    doc.autoTable({
+      startY: y2 + 8,
+      head: [['Datum','Beschreibung','Kategorie','Betrag','Währung','€ (konvertiert)']],
+      body: ausBody,
+      styles: { fontSize: 8, cellPadding: 3 },
+      headStyles: { fillColor: [50,60,80], textColor: 255, fontSize: 9 },
+      columnStyles: {
+        0: { cellWidth: 55 }, 1: { cellWidth: 'auto' }, 2: { cellWidth: 85 },
+        3: { cellWidth: 70, halign: 'right' }, 4: { cellWidth: 55 }, 5: { cellWidth: 80, halign: 'right' },
+      },
+      margin: { left: 40, right: 40 },
+    });
+  }
+
+  // GEWINN box at bottom
+  let y3 = doc.lastAutoTable.finalY + 18;
+  if (y3 > doc.internal.pageSize.getHeight() - 60) { doc.addPage(); y3 = 40; }
+  doc.setFillColor(gewinn >= 0 ? 40 : 230, gewinn >= 0 ? 140 : 80, gewinn >= 0 ? 100 : 80).rect(40, y3, pageW - 80, 36, 'F');
+  doc.setFont('helvetica','bold').setFontSize(14).setTextColor(255);
+  doc.text(`Gewinn (EÜR) = Einnahmen − Ausgaben = ${fmtEur(gewinn)}`, pageW/2, y3 + 23, { align: 'center' });
+  doc.setTextColor(0);
+
+  // Footer page numbers
+  const pages = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica','normal').setFontSize(8).setTextColor(150);
+    doc.text(`Seite ${i} / ${pages}`, pageW - 60, doc.internal.pageSize.getHeight() - 20);
+  }
+
+  doc.save(`Steuererklaerung_${year}_${new Date().toISOString().slice(0,10)}.pdf`);
+});
+document.getElementById('btnReset').addEventListener('click', () => {
+  if (!confirm('Cancellare tutto (entrate + spese)?')) return;
+  state.einnahmen = []; state.ausgaben = [];
+  localStorage.removeItem('last_import_id');
+  renderAll(); saveLocal();
+});
+
+// ============================================================
+// LOCALSTORAGE PERSIST
+// ============================================================
+function saveLocal() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function loadLocal() {
+  try {
+    const s = localStorage.getItem(STORAGE_KEY);
+    if (s) Object.assign(state, JSON.parse(s));
+    // one-time cleanup: strip trailing prices from existing behandlung
+    state.einnahmen.forEach(r => {
+      if (r.desc) r.desc = r.desc.replace(/(\s*\+?\s*\d+[.,]?\d*\s*€)+\s*$/, '').trim();
+    });
+  } catch(e) {}
+}
+
+// INIT
+loadLocal();
+// Preloaded data from preload.js (sidecar) — only apply if importId is new
+const lastImportId = localStorage.getItem('last_import_id') || '';
+if (window.__PRELOADED_STATE__ && window.__PRELOADED_STATE__.importId !== lastImportId) {
+  const p = window.__PRELOADED_STATE__;
+  if (p.einnahmen) state.einnahmen = p.einnahmen.map(r => ({...r, id: r.id || nextId(), active: r.active !== false}));
+  if (p.year) state.year = p.year;
+  localStorage.setItem('last_import_id', p.importId || '');
+  document.getElementById('importSummary').textContent = `✓ Caricate ${state.einnahmen.length} entrate dal file Numbers`;
+}
+document.getElementById('yearSelect').value = state.year;
+document.getElementById('threshold2024').value = state.thresholds[2024];
+document.getElementById('threshold2025').value = state.thresholds[2025];
+renderAll();
+if (window.__PRELOADED_STATE__) saveLocal();
+</script>
+</body>
+</html>
